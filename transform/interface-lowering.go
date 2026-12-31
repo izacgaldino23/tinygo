@@ -47,6 +47,9 @@ import (
 // src/internal/reflectlite/type.go.
 const numMethodHasMethodSet = 0x8000
 
+// RawType.ptrtag in src/internal/reflectlite/type.go reads the low two bits.
+const typecodeTagMask = 3
+
 // Meta byte values from src/internal/reflectlite/type.go.
 const (
 	kindMask  = 31
@@ -79,6 +82,7 @@ type typeInfo struct {
 	callAdapter     llvm.Value
 	makeFuncAdapter llvm.Value
 	typeID          uint8 // dense ID stored in descriptor byte 1, 0 if none
+	boxed           bool  // a value of this type can be in an interface
 }
 
 // getMethod looks up the method on this type with the given signature and
@@ -245,8 +249,13 @@ func (p *lowerInterfacesPass) run(reflectMethods bool) error {
 
 	// runtime.composeInterface can make an interface value from any typecode,
 	// for example the element typecode that reflect reads from a chan type.
-	// When it is used, all types are boxable.
-	allBoxable := hasUses(p.mod.NamedFunction("runtime.composeInterface"))
+	if p.dynamicMethods || hasUses(p.mod.NamedFunction("runtime.composeInterface")) {
+		for _, t := range p.types {
+			t.boxed = true
+		}
+	} else {
+		p.findBoxedTypes()
+	}
 
 	// Find all the interfaces that are implemented per type.
 	for _, t := range p.types {
@@ -257,7 +266,7 @@ func (p *lowerInterfacesPass) run(reflectMethods bool) error {
 
 		// A value of this type can not be in an interface, so no interface
 		// method call or type assert can match it.
-		if !allBoxable && !isBoxable(t.typecode) {
+		if !t.boxed {
 			continue
 		}
 
@@ -368,7 +377,7 @@ func (p *lowerInterfacesPass) run(reflectMethods bool) error {
 			gepOffset++
 		}
 
-		if t, ok := p.types[name]; ok && (allBoxable || isBoxable(t.typecode)) {
+		if t, ok := p.types[name]; ok && t.boxed {
 			// Values of this type can occur in an interface.
 			p.builder.SetInsertPointBefore(use)
 			typecodeGEP := t.typecodeGEP
@@ -497,35 +506,7 @@ func (p *lowerInterfacesPass) run(reflectMethods bool) error {
 				}
 				newInitializerFields = append(newInitializerFields, field)
 			}
-			if t.typeID != 0 {
-				newInitializerFields[1] = llvm.ConstInt(p.ctx.Int8Type(), uint64(t.typeID), false)
-			}
-			newInitializer := p.ctx.ConstStruct(newInitializerFields, false)
-			typecodeName := t.typecode.Name()
-			newGlobal := llvm.AddGlobal(p.mod, newInitializer.Type(), typecodeName+".tmp")
-			newGlobal.SetInitializer(newInitializer)
-			newGlobal.SetLinkage(t.typecode.Linkage())
-			newGlobal.SetGlobalConstant(true)
-			newGlobal.SetAlignment(t.typecode.Alignment())
-			for _, use := range getUses(t.typecode) {
-				if !use.IsAConstantExpr().IsNil() {
-					opcode := use.Opcode()
-					if opcode == llvm.GetElementPtr && use.OperandsCount() == 3 {
-						if use.Operand(1).ZExtValue() == 0 && use.Operand(2).ZExtValue() == 1 {
-							use.ReplaceAllUsesWith(newGlobal)
-						}
-					}
-				}
-			}
-			// Fallback.
-			if hasUses(t.typecode) {
-				negativeOffset := -int64(p.targetData.ElementOffset(t.typecode.GlobalValueType(), 1))
-				gep := llvm.ConstInBoundsGEP(p.ctx.Int8Type(), newGlobal, []llvm.Value{llvm.ConstInt(p.ctx.Int32Type(), uint64(negativeOffset), true)})
-				t.typecode.ReplaceAllUsesWith(gep)
-			}
-			t.typecode.EraseFromParentAsGlobal()
-			newGlobal.SetName(typecodeName)
-			t.typecode = newGlobal
+			t.typecode = p.removeTypecodePrefix(t, newInitializerFields)
 		} else {
 			initializer := t.typecode.Initializer()
 			if initializer.Type().TypeKind() != llvm.StructTypeKind {
@@ -558,15 +539,8 @@ func (p *lowerInterfacesPass) run(reflectMethods bool) error {
 			newInitializer := p.ctx.ConstStruct(fields, false)
 			if newInitializer.Type() != initializer.Type() {
 				// A smaller method set needs a new global.
-				newGlobal := llvm.AddGlobal(p.mod, newInitializer.Type(), "")
-				newGlobal.SetLinkage(t.typecode.Linkage())
-				newGlobal.SetGlobalConstant(true)
-				newGlobal.SetAlignment(t.typecode.Alignment())
-				t.typecode.ReplaceAllUsesWith(newGlobal)
-				typecodeName := t.typecode.Name()
-				t.typecode.EraseFromParentAsGlobal()
-				newGlobal.SetName(typecodeName)
-				t.typecode = newGlobal
+				t.typecode = p.replaceTypecode(t.typecode, newInitializer)
+				continue
 			}
 			t.typecode.SetInitializer(newInitializer)
 		}
@@ -575,7 +549,55 @@ func (p *lowerInterfacesPass) run(reflectMethods bool) error {
 	// The changes since the analysis cannot make reflect.MakeFunc reachable.
 	p.createReflectMakeFuncLinks(typeNames, usage.makeFunc)
 
+	if !usage.typeData {
+		p.stripTypeData(typeNames)
+	}
+
 	return nil
+}
+
+// stripTypeData removes all fields except the kind and the type ID from each
+// type descriptor.
+func (p *lowerInterfacesPass) stripTypeData(typeNames []string) {
+	i8 := p.ctx.Int8Type()
+	for _, name := range typeNames {
+		old := p.types[name].typecode
+		if old.IsAGlobalVariable().IsNil() {
+			// removeTypecodePrefix retained the prefix for an unknown use.
+			continue
+		}
+		init := old.Initializer()
+		if init.Type().TypeKind() != llvm.StructTypeKind {
+			continue
+		}
+		// getTypeCode adds up to MaxTypePointerDepth-1 to the descriptor address.
+		fields := make([]llvm.Value, compileopts.MaxTypePointerDepth-1)
+		for i := range fields {
+			fields[i] = llvm.ConstNull(i8)
+		}
+		for i := range min(2, init.Type().StructElementTypesCount()) {
+			field := init.AggregateElement(i)
+			if field.Type() != i8 {
+				break
+			}
+			fields[i] = field
+		}
+		p.types[name].typecode = p.replaceTypecode(old, p.ctx.ConstStruct(fields, false))
+	}
+}
+
+// replaceTypecode replaces a type descriptor with one that has another type.
+func (p *lowerInterfacesPass) replaceTypecode(old, initializer llvm.Value) llvm.Value {
+	global := llvm.AddGlobal(p.mod, initializer.Type(), "")
+	global.SetInitializer(initializer)
+	global.SetLinkage(old.Linkage())
+	global.SetGlobalConstant(true)
+	global.SetAlignment(old.Alignment())
+	old.ReplaceAllUsesWith(global)
+	name := old.Name()
+	old.EraseFromParentAsGlobal()
+	global.SetName(name)
+	return global
 }
 
 func (p *lowerInterfacesPass) pruneUnusedMethodMetadata(reflectMethods bool) error {
@@ -637,27 +659,105 @@ func (p *lowerInterfacesPass) pruneUnusedMethodMetadata(reflectMethods bool) err
 	return nil
 }
 
-// isBoxable reports whether the program can put a value with this typecode
-// into an interface. This is true when the typecode has a use outside other
-// typecodes. A typecode that is only the element of a different typecode (for
-// example chan T or *T) is not boxable.
-func isBoxable(value llvm.Value) bool {
-	for use := range llvmutil.Uses(value) {
-		if !use.IsAGlobalVariable().IsNil() {
-			if !strings.HasPrefix(use.Name(), "reflect/types.type:") {
-				return true
-			}
-			continue
-		}
-		if !use.IsAConstant().IsNil() {
-			if isBoxable(use) {
-				return true
-			}
-			continue
-		}
-		return true
+// findBoxedTypes sets boxed for each type that reachable code puts in an
+// interface, by rapid type analysis (https://doi.org/10.1145/236337.236371).
+func (p *lowerInterfacesPass) findBoxedTypes() {
+	types := make(map[llvm.Value]*typeInfo, len(p.types))
+	for _, t := range p.types {
+		types[t.typecode] = t
 	}
-	return false
+
+	type reference struct {
+		value        llvm.Value
+		fromTypecode bool
+	}
+	seen := make(map[reference]struct{})
+	var work []reference
+	enqueue := func(v llvm.Value, fromTypecode bool) {
+		if v.IsNil() || v.IsNull() || v.IsAConstant().IsNil() {
+			return
+		}
+		ref := reference{v, fromTypecode}
+		if _, ok := seen[ref]; !ok {
+			seen[ref] = struct{}{}
+			work = append(work, ref)
+		}
+	}
+
+	type invoke struct {
+		itf       *interfaceInfo
+		signature *signatureInfo
+	}
+	invokes := make(map[invoke]struct{})
+	var boxed []*typeInfo
+	dispatch := func(t *typeInfo, call invoke) {
+		if t.implements(call.itf) {
+			enqueue(t.getMethod(call.signature).function, false)
+		}
+	}
+
+	visitRoots(p.mod, func(v llvm.Value) { enqueue(v, false) })
+	for len(work) != 0 {
+		ref := work[len(work)-1]
+		work = work[:len(work)-1]
+		v := ref.value
+		if fn := v.IsAFunction(); !fn.IsNil() {
+			if stub := llvmutil.ReadInterfaceStub(fn); stub != nil {
+				if stub.Invoke == "" {
+					continue
+				}
+				itf := p.interfaces[stub.Methods]
+				call := invoke{itf, itf.signatures[stub.Invoke]}
+				if _, ok := invokes[call]; !ok {
+					invokes[call] = struct{}{}
+					for _, t := range boxed {
+						dispatch(t, call)
+					}
+				}
+				continue
+			}
+			for bb := range llvmutil.BasicBlocks(fn) {
+				for inst := range llvmutil.Instructions(bb) {
+					for i := range inst.OperandsCount() {
+						enqueue(inst.Operand(i), false)
+					}
+				}
+			}
+			continue
+		}
+		if global := v.IsAGlobalVariable(); !global.IsNil() {
+			t := types[global]
+			switch {
+			case t != nil:
+				if !ref.fromTypecode && !t.boxed {
+					t.boxed = true
+					boxed = append(boxed, t)
+					for call := range invokes {
+						dispatch(t, call)
+					}
+				}
+				enqueue(global.Initializer(), true)
+			// A method set does not make its methods reachable, dispatch does.
+			case !strings.HasSuffix(global.Name(), "$methodset"):
+				enqueue(global.Initializer(), ref.fromTypecode)
+			}
+			continue
+		}
+		for i := range v.OperandsCount() {
+			enqueue(v.Operand(i), ref.fromTypecode)
+		}
+	}
+}
+
+// implements reports whether the type has all the methods of the interface.
+func (t *typeInfo) implements(itf *interfaceInfo) bool {
+	found := 0
+	for _, method := range t.methods {
+		if itf.signatures[method.name] == method.signatureInfo {
+			found++
+		}
+	}
+	return found == len(itf.signatures)
 }
 
 type reflectionUsage struct {
@@ -665,6 +765,7 @@ type reflectionUsage struct {
 	methodNames      map[string]struct{} // nil selects all exported methods
 	makeFunc         bool
 	interfaceMethods bool
+	typeData         bool
 }
 
 type interfaceLoweringStage bool
@@ -674,30 +775,14 @@ const (
 	afterInterfaceLowering  interfaceLoweringStage = true
 )
 
-func analyzeReflection(mod llvm.Module, stage interfaceLoweringStage) reflectionUsage {
-	ctx := mod.Context()
-	targetData := llvm.NewTargetData(mod.DataLayout())
-	defer targetData.Dispose()
-	uintptrType := ctx.IntType(targetData.PointerSize() * 8)
-	ptrType := llvm.PointerType(ctx.Int8Type(), 0)
-	usage := reflectionUsage{methodNames: make(map[string]struct{})}
-
-	var work []llvm.Value
-	seen := make(map[llvm.Value]struct{})
-	enqueue := func(v llvm.Value) {
-		if v.IsNil() || v.IsNull() || v.IsAConstant().IsNil() {
-			return
-		}
-		if _, ok := seen[v]; !ok {
-			seen[v] = struct{}{}
-			work = append(work, v)
-		}
-	}
+// visitRoots calls visit for each symbol that is reachable from outside the
+// module.
+func visitRoots(mod llvm.Module, visit func(llvm.Value)) {
 	addRoot := func(v llvm.Value) {
 		switch v.Linkage() {
 		case llvm.InternalLinkage, llvm.PrivateLinkage, llvm.LinkOnceAnyLinkage, llvm.LinkOnceODRLinkage, llvm.AvailableExternallyLinkage:
 		default:
-			enqueue(v)
+			visit(v)
 		}
 	}
 	// Aliases and ifuncs use a global or a constant expression of one.
@@ -729,6 +814,28 @@ func analyzeReflection(mod llvm.Module, stage interfaceLoweringStage) reflection
 		addRoot(global)
 		addIndirectRoots(global)
 	}
+}
+
+func analyzeReflection(mod llvm.Module, stage interfaceLoweringStage) reflectionUsage {
+	ctx := mod.Context()
+	targetData := llvm.NewTargetData(mod.DataLayout())
+	defer targetData.Dispose()
+	uintptrType := ctx.IntType(targetData.PointerSize() * 8)
+	ptrType := llvm.PointerType(ctx.Int8Type(), 0)
+	usage := reflectionUsage{methodNames: make(map[string]struct{})}
+
+	var work []llvm.Value
+	seen := make(map[llvm.Value]struct{})
+	enqueue := func(v llvm.Value) {
+		if v.IsNil() || v.IsNull() || v.IsAConstant().IsNil() {
+			return
+		}
+		if _, ok := seen[v]; !ok {
+			seen[v] = struct{}{}
+			work = append(work, v)
+		}
+	}
+	visitRoots(mod, enqueue)
 
 	// Activate callable metadata edges as reachable lookups select their names.
 	pending := make(map[string][]llvm.Value)
@@ -743,6 +850,9 @@ func analyzeReflection(mod llvm.Module, stage interfaceLoweringStage) reflection
 			}
 			if v.Name() == "internal/reflectlite.interfaceMethods" {
 				usage.interfaceMethods = true
+			}
+			if !v.GetStringAttributeAtIndex(-1, llvmutil.ReadsTypeDataAttrName).IsNil() {
+				usage.typeData = true
 			}
 			if _, ok := attrs["tinygo-reflect-method"]; ok {
 				usage.methods = true
@@ -1292,9 +1402,7 @@ func (p *lowerInterfacesPass) createTypeIDSwitch(fn, actualType llvm.Value, type
 	}
 	bad := p.builder.CreateICmp(llvm.IntEQ, actualType, llvm.ConstNull(actualType.Type()), "isnil")
 	if anyType {
-		// Pointer to pointer typecodes are tagged in the low 2 bits, see ptrtag
-		// in src/internal/reflectlite/type.go.
-		tag := p.builder.CreateAnd(p.builder.CreatePtrToInt(actualType, p.uintptrType, ""), llvm.ConstInt(p.uintptrType, 3, false), "tag")
+		tag := p.builder.CreateAnd(p.builder.CreatePtrToInt(actualType, p.uintptrType, ""), llvm.ConstInt(p.uintptrType, typecodeTagMask, false), "tag")
 		isTagged := p.builder.CreateICmp(llvm.IntNE, tag, llvm.ConstInt(p.uintptrType, 0, false), "istagged")
 		bad = p.builder.CreateOr(bad, isTagged, "")
 	}
@@ -1664,4 +1772,80 @@ func (p *lowerInterfacesPass) addStandardAttributes(fn llvm.Value) {
 		p.standardAttrs = &attrs
 	}
 	p.standardAttrs.Apply(fn)
+}
+
+func (p *lowerInterfacesPass) removeTypecodePrefix(t *typeInfo, fields []llvm.Value) llvm.Value {
+	old := t.typecode
+	typ := old.GlobalValueType()
+	prefix := p.targetData.ElementOffset(typ, 1)
+	i8 := p.ctx.Int8Type()
+	alignment := old.Alignment()
+	var padding uint64
+	uses := getUses(old)
+	offsets := make([]uint64, len(uses))
+	for i, use := range uses {
+		offset, ok := p.typecodeOffset(use, typ, prefix)
+		if !ok {
+			// Keep the prefix for unknown uses. Inbounds GEPs cannot start before the
+			// allocation (https://llvm.org/docs/LangRef.html#getelementptr-instruction).
+			alignment = max(alignment, p.targetData.ABITypeAlignment(typ), typecodeTagMask+1)
+			padding = (prefix + typecodeTagMask) &^ typecodeTagMask
+			break
+		}
+		offsets[i] = offset
+	}
+	if t.typeID != 0 {
+		fields[1] = llvm.ConstInt(i8, uint64(t.typeID), false)
+	}
+	if padding != 0 {
+		fields = slices.Insert(fields, 0, llvm.ConstNull(typ.StructTypeAtIndex(0)))
+		if padding > prefix {
+			fields = slices.Insert(fields, 0, llvm.ConstNull(llvm.ArrayType(i8, int(padding-prefix))))
+		}
+	}
+
+	name := old.Name()
+	initializer := p.ctx.ConstStruct(fields, false)
+	global := llvm.AddGlobal(p.mod, initializer.Type(), name+".tmp")
+	global.SetInitializer(initializer)
+	global.SetLinkage(old.Linkage())
+	global.SetGlobalConstant(true)
+	global.SetAlignment(alignment)
+	ptrAt := func(offset uint64) llvm.Value {
+		return llvm.ConstGEP(i8, global, []llvm.Value{llvm.ConstInt(p.uintptrType, offset, false)})
+	}
+	base := global
+	if padding != 0 {
+		base = ptrAt(padding - prefix)
+	} else {
+		for i, use := range uses {
+			use.ReplaceAllUsesWith(ptrAt(offsets[i]))
+		}
+	}
+	old.ReplaceAllUsesWith(base)
+	old.EraseFromParentAsGlobal()
+	global.SetName(name)
+	return ptrAt(padding)
+}
+
+func (p *lowerInterfacesPass) typecodeOffset(gep llvm.Value, typ llvm.Type, fieldOffset uint64) (uint64, bool) {
+	if gep.IsAConstantExpr().IsNil() || gep.Opcode() != llvm.GetElementPtr {
+		return 0, false
+	}
+	if gep.OperandsCount() == 3 && gep.GEPSourceElementType() == typ {
+		baseIndex := gep.Operand(1)
+		return 0, !baseIndex.IsAConstantInt().IsNil() && baseIndex.IsNull() && gep.Operand(2) == llvm.ConstInt(p.ctx.Int32Type(), 1, false)
+	}
+	if gep.OperandsCount() != 2 || gep.GEPSourceElementType() != p.ctx.Int8Type() {
+		return 0, false
+	}
+	index := gep.Operand(1)
+	if index.IsAConstantInt().IsNil() {
+		return 0, false
+	}
+	if index.Type().IntTypeWidth() > p.uintptrType.IntTypeWidth() {
+		index = llvm.ConstTrunc(index, p.uintptrType)
+	}
+	tag := uint64(index.SExtValue()) - fieldOffset
+	return tag, tag <= typecodeTagMask
 }

@@ -84,6 +84,7 @@ malloc/free stress: ok
 malloc zero: ok
 calloc overflow: true
 returned pointer: 111 222 false
+truncated integers: 11 20 24
 EINVAL: true
 EAGAIN: true
 copied string: foobar
@@ -91,5 +92,6 @@ CGo sqrt(3): +1.732051e+000
 C   sqrt(3): +1.732051e+000
 CGo fmax(1, 2): +2.000000e+000
 CGo fmin(1, 2): +1.000000e+000
+C localtime year: 1971
 line written using C puts
 line written using C printf with value=-21

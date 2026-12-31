@@ -28,75 +28,49 @@ func TestBuild(t *testing.T) {
 	// wasm, wasip1 and wasip2 generate the same code for these programs.
 	oneWasmTarget := []string{"wasip1", "wasip3"}
 	tests := []platTest{
-		{name: "aggregatestorage.go", wasmTargets: oneWasmTarget},
 		{name: "alias.go", wasmTargets: oneWasmTarget, one64BitLinux: true},
-		{name: "atomic.go", schedulers: allSchedulers, wasmTargets: oneWasmTarget},
-		{name: "binop.go", wasmTargets: oneWasmTarget},
 		{name: "calls.go", wasmTargets: oneWasmTarget},
 		{name: "cgo/", schedulers: allSchedulers},
 		{name: "channel.go", schedulers: allSchedulers},
-		{name: "chanrecover.go", schedulers: allSchedulers, wasmTargets: oneWasmTarget},
-		{name: "clearloop.go", wasmTargets: oneWasmTarget},
-		{name: "compareorder.go", wasmTargets: oneWasmTarget},
+		{name: "concurrency/", schedulers: allSchedulers},
 		{name: "coreassign.go", schedulers: []string{"cores"}},
 		{name: "coreswake.go", schedulers: []string{"cores"}},
-		{name: "embed/"},
-		{name: "emptystring.go", wasmTargets: oneWasmTarget, one64BitLinux: true},
 		{name: "finalizer.go"},
 		{name: "finalizerbits.go"},
 		{name: "finalizeridle.go"},
 		{name: "finalizerinvariants.go", schedulers: allSchedulers},
 		{name: "finalizerlarge.go"},
-		{name: "float.go", wasmTargets: oneWasmTarget},
 		{name: "gc-register-root.go", schedulers: allSchedulers, wasmTargets: oneWasmTarget},
 		{name: "gc-saved-register.go", schedulers: allSchedulers, wasmTargets: oneWasmTarget},
 		{name: "gc.go", schedulers: allSchedulers, wasmTargets: oneWasmTarget},
 		{name: "gcstacks.go"},
 		{name: "generics.go", wasmTargets: oneWasmTarget},
-		{name: "go1.21.go", wasmTargets: oneWasmTarget, one64BitLinux: true},
 		{name: "go1.22/", wasmTargets: oneWasmTarget, one64BitLinux: true},
-		{name: "go1.23/", schedulers: allSchedulers, wasmTargets: oneWasmTarget},
 		{name: "go1.27/", wasmTargets: oneWasmTarget, one64BitLinux: true},
 		{name: "go1.27.go", wasmTargets: oneWasmTarget, one64BitLinux: true},
-		{name: "goroutine-waves.go", schedulers: allSchedulers},
 		// This test compares output order, which needs a cooperative scheduler.
 		{name: "goroutines.go", schedulers: []string{"asyncify", "tasks"}},
-		{name: "init.go", schedulers: allSchedulers},
 		{name: "init_multi.go", wasmTargets: oneWasmTarget, one64BitLinux: true},
-		{name: "init_addressbytes.go", wasmTargets: oneWasmTarget, one64BitLinux: true},
-		{name: "init_misaligned.go", wasmTargets: oneWasmTarget, one64BitLinux: true},
-		{name: "init_pointerstore.go", wasmTargets: oneWasmTarget, one64BitLinux: true},
-		{name: "init_rawlayout.go", wasmTargets: oneWasmTarget, one64BitLinux: true},
-		{name: "init_wideaddress.go", wasmTargets: oneWasmTarget, one64BitLinux: true},
-		{name: "init_writeback.go", wasmTargets: oneWasmTarget, one64BitLinux: true},
+		{name: "initaddress/", wasmTargets: oneWasmTarget, one64BitLinux: true},
 		{name: "interface-blank.go", wasmTargets: oneWasmTarget},
-		{name: "interface.go", schedulers: allSchedulers},
-		{name: "makeslice.go", wasmTargets: oneWasmTarget},
+		{name: "language/", wasmTargets: oneWasmTarget},
+		{name: "languageall/", schedulers: allSchedulers},
 		{name: "localtypes/"},
-		{name: "localtypes.go", wasmTargets: oneWasmTarget},
+		{name: "languagelarge/", wasmTargets: oneWasmTarget},
 		{name: "map.go", wasmTargets: oneWasmTarget},
-		{name: "map_bigkey.go", wasmTargets: oneWasmTarget},
 		{name: "math.go"},
-		{name: "mathbits.go", wasmTargets: oneWasmTarget},
 		{name: "oldgo/", wasmTargets: oneWasmTarget, one64BitLinux: true},
 		{name: "print.go", wasmTargets: oneWasmTarget, one64BitLinux: true},
 		{name: "promoted.go", wasmTargets: oneWasmTarget, one64BitLinux: true},
-		{name: "reflect.go", wasmTargets: oneWasmTarget},
+		{name: "reflect.go", wasmTargets: oneWasmTarget, stdlibTested: true},
 		{name: "signal.go"},
 		{name: "signalnotify.go", schedulers: allSchedulers},
-		{name: "slice.go", wasmTargets: oneWasmTarget},
-		{name: "slicebounds.go", wasmTargets: oneWasmTarget},
 		{name: "slicegrow.go", wasmTargets: oneWasmTarget, one64BitLinux: true},
 		{name: "sort.go", wasmTargets: oneWasmTarget, one64BitLinux: true},
-		{name: "stdlib.go", schedulers: allSchedulers},
+		{name: "stdlib.go", schedulers: allSchedulers, stdlibTested: true},
 		{name: "string.go", wasmTargets: oneWasmTarget},
-		{name: "stringfrombytes.go", wasmTargets: oneWasmTarget, one64BitLinux: true},
-		{name: "stringfrombytes_stress.go", schedulers: allSchedulers},
-		{name: "structs.go", wasmTargets: oneWasmTarget, one64BitLinux: true},
-		{name: "sync-contention.go", schedulers: allSchedulers, wasmTargets: oneWasmTarget},
 		{name: "timer_node_reuse_gc.go", schedulers: allSchedulers},
 		{name: "timers.go", schedulers: allSchedulers},
-		{name: "typealias.go", wasmTargets: oneWasmTarget, one64BitLinux: true},
 		{name: "zeroalloc.go", wasmTargets: oneWasmTarget, one64BitLinux: true},
 	}
 
@@ -118,20 +92,6 @@ func TestBuild(t *testing.T) {
 		t.Parallel()
 		hostOptions := optionsFromTarget("", sema)
 		runPlatTests(hostOptions, tests, t)
-		for _, name := range gcStackNativeTests {
-			t.Run(name, func(t *testing.T) {
-				if runtime.GOOS == "windows" && (name == "gcstacks-stale.go" || name == "gcstacks-sleepers.go" || name == "gcstacks-blocked.go") {
-					t.Skip("boehm scans whole goroutine stacks with the tasks scheduler")
-				}
-				t.Parallel()
-				runTest(name, hostOptions, t, nil, nil)
-			})
-		}
-		for _, skipped := range gcStackNativeSkipped {
-			t.Run(skipped.name, func(t *testing.T) {
-				t.Skip(skipped.reason)
-			})
-		}
 
 		// scheduler.threads needs threadID, which exists only on Linux and Darwin.
 		// scheduler.none does not link on Windows.
@@ -143,6 +103,10 @@ func TestBuild(t *testing.T) {
 				options.GC = "boehm"
 				options.Scheduler = "tasks"
 				runTest("gcstacks-blocked.go", options, t, nil, nil)
+			})
+			t.Run("stringfrombytes_threads.go", func(t *testing.T) {
+				t.Parallel()
+				runTest("stringfrombytes_threads.go", hostOptions, t, nil, nil)
 			})
 			for _, scheduler := range []string{"threads", "none"} {
 				t.Run("finalizerinvariants.go-gc-conservative-scheduler-"+scheduler, func(t *testing.T) {
@@ -358,6 +322,7 @@ func TestBuild(t *testing.T) {
 		t.Run("EmulatedCortexM3", func(t *testing.T) {
 			t.Parallel()
 			runPlatTests(optionsFromTarget("cortex-m-qemu", sema), tests, t)
+			runPicolibcMathTest(optionsFromTarget("cortex-m-qemu", sema), t)
 		})
 
 		t.Run("EmulatedRISCV", func(t *testing.T) {
@@ -370,6 +335,7 @@ func TestBuild(t *testing.T) {
 					runPlatTests(opts, tests, t)
 				})
 			}
+			runPicolibcMathTest(optionsFromTarget("riscv-qemu", sema), t)
 		})
 
 		t.Run("AVR", func(t *testing.T) {
@@ -383,17 +349,15 @@ func TestBuild(t *testing.T) {
 				t.Parallel()
 				runTest("avr-progmem.go", optionsFromTarget("simavr", sema), t, nil, nil)
 			})
+			avrOptions := optionsFromTarget("simavr", sema)
+			avrOptions.StackSize = 1024
+			runPicolibcMathTest(avrOptions, t)
 		})
 
 		t.Run("WebAssembly", func(t *testing.T) {
 			t.Parallel()
 
 			runPlatTests(optionsFromTarget("wasm", sema), tests, t)
-			runGCStackTests(t, optionsFromTarget("wasm", sema))
-			t.Run("gcstacks-finalizer.go", func(t *testing.T) {
-				t.Parallel()
-				runTest("gcstacks-finalizer.go", optionsFromTarget("wasm", sema), t, nil, nil)
-			})
 			// Test with -gc=boehm.
 			t.Run("gc.go-boehm", func(t *testing.T) {
 				t.Parallel()
@@ -414,11 +378,7 @@ func TestBuild(t *testing.T) {
 				options.Scheduler = "none"
 				runTest("gc-indirect-roots.go", options, t, nil, nil)
 			})
-			runGCStackTests(t, options)
 			runGCStackSizeTests(t, options)
-			t.Run("gcstacks-finalizer.go", func(t *testing.T) {
-				t.Skip("finalizers only run deterministically on the wasm target")
-			})
 			t.Run("cgo-realloc", func(t *testing.T) {
 				runTest("cgo-realloc/", options, t, nil, nil)
 			})
@@ -447,7 +407,6 @@ func TestBuild(t *testing.T) {
 		t.Run("WASIp2", func(t *testing.T) {
 			t.Parallel()
 			runPlatTests(optionsFromTarget("wasip2", sema), tests, t)
-			runGCStackTests(t, optionsFromTarget("wasip2", sema))
 			t.Run("WorkingDirectory", func(t *testing.T) {
 				t.Parallel()
 				testWASIWorkingDirectory(t, "wasip2", nil)
@@ -464,7 +423,10 @@ func TestBuild(t *testing.T) {
 			t.Parallel()
 			runPlatTests(optionsFromTarget("wasip3", sema), tests, t)
 			runGCLivenessTest(optionsFromTarget("wasip3", sema), t)
-			runGCStackTests(t, optionsFromTarget("wasip3", sema))
+			t.Run("GCStack", func(t *testing.T) {
+				t.Parallel()
+				testWASIp3GCStack(t, optionsFromTarget("wasip3", sema))
+			})
 			t.Run("WorkingDirectory", func(t *testing.T) {
 				t.Parallel()
 				testWASIWorkingDirectory(t, "wasip3", wasip3WasmtimeFlags)
@@ -499,10 +461,14 @@ func TestBuild(t *testing.T) {
 			emuCheck(t, options)
 			runTest("cgo/", options, t, nil, nil)
 		})
-		for _, target := range []string{"linux/386", "linux/amd64", "linux/arm64", "riscv-qemu"} {
+		for _, target := range []string{"cortex-m-qemu", "linux/386", "linux/amd64", "linux/arm/6", "linux/arm64", "linux/mips/hardfloat", "riscv-qemu"} {
 			t.Run("cgo-framepointer-"+target, func(t *testing.T) {
 				t.Parallel()
 				options := optionsFromTarget(target, sema)
+				if target == "cortex-m-qemu" {
+					// The stack size analysis doesn't support frame pointers.
+					options.Scheduler = "none"
+				}
 				emuCheck(t, options)
 				runTest("cgo-framepointer/", options, t, nil, nil)
 			})
@@ -549,59 +515,18 @@ func TestESP32QEMU(t *testing.T) {
 	}
 }
 
-// gcStackNativeTests stress goroutine stacks and the GC. They run on the host
-// and on the wasm targets. gcstacks.go is part of the main list of tests.
-var gcStackNativeTests = []string{
-	"gcdiff.go",
-	"gcstacks-blocked.go",
-	"gcstacks-exit.go",
-	"gcstacks-panics.go",
-	"gcstacks-queues.go",
-	"gcstacks-runtimepanics.go",
-	"gcstacks-sleepers.go",
-	"gcstacks-stale.go",
-}
-
-// gcStackNativeSkipped are stack tests that do not work with the boehm GC and
-// the schedulers the host uses.
-var gcStackNativeSkipped = []struct{ name, reason string }{
-	{"gcstacks-soak.go", "the host does not free the stacks of leaked goroutines"},
-	{"gcstacks-scale.go", "collection time on the host depends on its scheduler"},
-	{"gcstacks-finalizer.go", "finalizers do not run with the boehm GC"},
-}
-
-// gcStackTests are the tests for the wasm targets, where leaked goroutines can
-// be freed.
-var gcStackTests = append(slices.Clone(gcStackNativeTests), "gcstacks-soak.go")
-
-func runGCStackTests(t *testing.T, options compileopts.Options) {
-	t.Helper()
-	for _, name := range gcStackTests {
-		t.Run(name, func(t *testing.T) {
-			if options.Target == "wasip3" && (name == "gcstacks-blocked.go" || name == "gcstacks-soak.go") {
-				t.Skip("each goroutine is a thread, which the GC cannot free while it is blocked")
-			}
-			t.Parallel()
-			runTest(name, options, t, nil, nil)
-		})
+// testWASIp3GCStack runs the goroutine stack tests of the runtime package. CI
+// does not run tinygo test for wasip3.
+func testWASIp3GCStack(t *testing.T, options compileopts.Options) {
+	options = wasip3MoreFibers(t, options)
+	emuCheck(t, options)
+	options.TestConfig.RunRegexp = "^TestGCStack"
+	options.TestConfig.Verbose = true
+	var output bytes.Buffer
+	passed, err := Test("runtime", true, &output, &output, &options, "")
+	if err != nil || !passed || !strings.Contains(output.String(), "--- PASS: TestGCStack") {
+		t.Errorf("passed = %t, err = %v, output:\n%s", passed, err, output.String())
 	}
-
-	// The collector must find the same live objects as one that never frees.
-	t.Run("gcdiff.go-leaking", func(t *testing.T) {
-		t.Parallel()
-		leaking := options
-		leaking.GC = "leaking"
-		runTest("gcdiff.go", leaking, t, nil, nil)
-	})
-
-	// This one measures time, so it does not run in parallel with the others.
-	t.Run("gcstacks-scale.go", func(t *testing.T) {
-		scaleOptions := options
-		if options.Target == "wasip3" {
-			scaleOptions = wasip3MoreFibers(t, options)
-		}
-		runTest("gcstacks-scale.go", scaleOptions, t, nil, nil)
-	})
 }
 
 // wasip3MoreFibers returns options for a target that inherits wasip3 and
@@ -662,7 +587,15 @@ type platTest struct {
 	// one64BitLinux skips the program on the 64-bit Linux architecture that is
 	// not the host. Its main package has the same IR on linux/amd64 and linux/arm64.
 	one64BitLinux bool
+
+	// stdlibTested skips the program on the targets where CI runs the
+	// standard library tests. The -target flag ignores this field.
+	stdlibTested bool
 }
+
+// stdlibTestTargets lists the targets, besides the host, where CI runs the
+// standard library tests.
+var stdlibTestTargets = []string{"riscv-qemu", "wasip1", "wasip2", "wasm"}
 
 func runPlatTests(options compileopts.Options, tests []platTest, t *testing.T) {
 	emuCheck(t, options)
@@ -682,6 +615,7 @@ func runPlatTests(options compileopts.Options, tests []platTest, t *testing.T) {
 	isWASI := strings.HasPrefix(options.Target, "wasi")
 	isWebAssembly := isWASI || strings.HasPrefix(options.Target, "wasm") || (options.Target == "" && strings.HasPrefix(options.GOARCH, "wasm"))
 	isBaremetal := options.Target == "simavr" || options.Target == "cortex-m-qemu" || options.Target == "riscv-qemu"
+	isHost := options.Target == "" && options.GOOS == goenv.Get("GOOS") && options.GOARCH == goenv.Get("GOARCH")
 	_, goMinor, err := goenv.GetGorootVersion()
 	if err != nil {
 		t.Fatal("could not get version:", goMinor)
@@ -704,10 +638,12 @@ func runPlatTests(options compileopts.Options, tests []platTest, t *testing.T) {
 		}
 		if name == "timer_node_reuse_gc.go" {
 			// Other targets are too slow or lack 64-bit atomics.
-			isHost := options.Target == "" && options.GOOS == goenv.Get("GOOS") && options.GOARCH == goenv.Get("GOARCH")
 			if !isHost && options.Target != "wasip1" && options.Target != "riscv-qemu" {
 				continue
 			}
+		}
+		if test.stdlibTested && *testTarget == "" && (isHost || slices.Contains(stdlibTestTargets, options.Target)) {
+			continue
 		}
 		if name == "slicegrow.go" && (isBaremetal || spec.GC == "leaking") {
 			// These targets grow slices to the next power of two.
@@ -746,24 +682,15 @@ func runPlatTests(options compileopts.Options, tests []platTest, t *testing.T) {
 				// limited amount of memory.
 				continue
 
-			case "aggregatestorage.go", "stringfrombytes_stress.go", "sync-contention.go", "goroutine-waves.go", "gc.go", "chanrecover.go":
+			case "concurrency/", "gc.go":
 				// Needs more RAM than AVR has.
-				continue
-
-			case "slicebounds.go":
-				// Reslicing returns wrong lengths on AVR, also without the len <= cap assume.
-				continue
-
-			case "map_bigkey.go":
-				// Compiler generates many large stack temporaries for [256]byte
-				// map keys, overflowing the goroutine stack (384 bytes).
 				continue
 
 			case "gcstacks.go":
 				// Too many goroutines for the available RAM.
 				continue
 
-			case "buildinfo.go", "localtypes.go", "stdlib.go":
+			case "buildinfo.go", "languagelarge/", "stdlib.go":
 				// Too big for AVR. Doesn't fit in flash/RAM.
 				continue
 
@@ -813,7 +740,7 @@ func runPlatTests(options compileopts.Options, tests []platTest, t *testing.T) {
 			t.Parallel()
 			testOptions := options
 			switch name {
-			case "chanrecover.go", "finalizerinvariants.go", "finalizerlarge.go", "interface.go", "interface-blank.go":
+			case "concurrency/", "finalizerinvariants.go", "finalizerlarge.go", "interface-blank.go", "languageall/":
 				testOptions.Tags = append(append([]string(nil), options.Tags...), "runtime_asserts")
 			}
 			if testOptions.Target == "simavr" && (name == "math.go" || name == "string.go") {
@@ -847,10 +774,6 @@ func runPlatTests(options compileopts.Options, tests []platTest, t *testing.T) {
 			t.Parallel()
 			runTest("filesystem.go", options, t, nil, nil)
 		})
-		t.Run("filechdir.go", func(t *testing.T) {
-			t.Parallel()
-			runTest("filechdir.go", options, t, nil, nil)
-		})
 	}
 	if options.Target == "" && (options.GOOS == "darwin" || options.GOOS == "linux") {
 		t.Run("syscall.go", func(t *testing.T) {
@@ -862,12 +785,6 @@ func runPlatTests(options compileopts.Options, tests []platTest, t *testing.T) {
 		t.Run("devnull.go", func(t *testing.T) {
 			t.Parallel()
 			runTest("devnull.go", options, t, nil, nil)
-		})
-	}
-	if options.Target == "" || options.Target == "wasm" || isWASI {
-		t.Run("rand.go", func(t *testing.T) {
-			t.Parallel()
-			runTest("rand.go", options, t, nil, nil)
 		})
 	}
 	t.Run("recover.go", func(t *testing.T) {
@@ -901,6 +818,13 @@ func runGCLivenessTest(options compileopts.Options, t *testing.T) {
 			runTest(name, options, t, nil, nil)
 		})
 	}
+}
+
+func runPicolibcMathTest(options compileopts.Options, t *testing.T) {
+	t.Run("picolibc-math.go", func(t *testing.T) {
+		t.Parallel()
+		runTest("picolibc-math.go", options, t, nil, nil)
+	})
 }
 
 func TestWASINoSchedulerPoll(t *testing.T) {

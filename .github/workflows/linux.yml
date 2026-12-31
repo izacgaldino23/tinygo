@@ -23,6 +23,8 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: golang:1.27-alpine
+      # musl stops a DNS lookup after 5 seconds by default, see src/network/resolvconf.c in musl.
+      options: --dns-option timeout:30 --dns-option attempts:6
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -183,7 +185,7 @@ jobs:
         # Balanced with the measured build time of each group, so that the
         # shards finish before the stdlib tests.
         group:
-          - smoketest-rp2xxx smoketest-selftest smoketest-wasm-sim smoketest-py32
+          - smoketest-rp2xxx smoketest-selftest smoketest-wasm-sim smoketest-py32 smoketest-picolibc
           - smoketest-esp smoketest-riscv smoketest-flags smoketest-renesas
           - smoketest-examples smoketest-nxp smoketest-pwm-usb smoketest-avr smoketest-bcm smoketest-samd smoketest-stm32 smoketest-nrf smoketest-wasm
     steps:

@@ -86,14 +86,11 @@ func Indirect(v Value) Value {
 //go:linkname composeInterface runtime.composeInterface
 func composeInterface(unsafe.Pointer, unsafe.Pointer) any
 
-//go:linkname decomposeInterface runtime.decomposeInterface
-func decomposeInterface(i any) (unsafe.Pointer, unsafe.Pointer)
-
 //go:linkname runtimeKeepAlive runtime.KeepAlive
 func runtimeKeepAlive(x any)
 
 func ValueOf(i any) Value {
-	typecode, value := decomposeInterface(i)
+	typecode, value := abi.DecomposeInterface(i)
 	return Value{
 		typecode: (*RawType)(typecode),
 		value:    value,
@@ -622,6 +619,7 @@ func (v Value) Bytes() []byte {
 	panic(&ValueError{Method: "Bytes", Kind: v.Kind()})
 }
 
+//go:attribute reads-type-data
 func (v Value) Slice(i, j int) Value {
 	var sliceType *RawType
 	var ptr unsafe.Pointer
@@ -661,6 +659,7 @@ func (v Value) Slice(i, j int) Value {
 	return slice(sliceType, ptr, v.flags&^valueFlagIndirect, uintptr(i), uintptr(j), cap)
 }
 
+//go:attribute reads-type-data
 func (v Value) Slice3(i, j, k int) Value {
 	var sliceType *RawType
 	var ptr unsafe.Pointer
@@ -805,7 +804,7 @@ func (v Value) Elem() Value {
 			flags: (v.flags & valueFlagExported) | valueFlagIndirect,
 		}
 	case Interface:
-		typecode, value := decomposeInterface(get[any](v))
+		typecode, value := abi.DecomposeInterface(get[any](v))
 		return Value{
 			typecode: (*RawType)(typecode),
 			value:    value,
@@ -892,7 +891,7 @@ func (v Value) Index(i int) Value {
 		// Keeping valueFlagExported if set, but don't set valueFlagIndirect
 		// otherwise CanSet will return true for string elements (which is bad,
 		// strings are read-only).
-		typecode, value := decomposeInterface(get[string](v)[i])
+		typecode, value := abi.DecomposeInterface(get[string](v)[i])
 		return Value{
 			typecode: (*RawType)(typecode),
 			value:    value,
@@ -1611,7 +1610,7 @@ func makeInt(flags valueFlags, bits uint64, t *RawType) Value {
 	case 8:
 		v = bits
 	}
-	_, value := decomposeInterface(v)
+	_, value := abi.DecomposeInterface(v)
 	return Value{
 		typecode: t,
 		value:    value,
@@ -1627,7 +1626,7 @@ func makeFloat(flags valueFlags, f float64, t *RawType) Value {
 	case 8:
 		v = f
 	}
-	_, value := decomposeInterface(v)
+	_, value := abi.DecomposeInterface(v)
 	return Value{
 		typecode: t,
 		value:    value,
@@ -1643,7 +1642,7 @@ func makeComplex(flags valueFlags, f complex128, t *RawType) Value {
 	case 16:
 		v = f
 	}
-	_, value := decomposeInterface(v)
+	_, value := abi.DecomposeInterface(v)
 	return Value{
 		typecode: t,
 		value:    value,
@@ -1771,7 +1770,7 @@ func Zero(typ Type) Value {
 	if size <= zerobufferLen {
 		// the compiler puts a boxed constant in read-only memory, see emitPointerPack.
 		// uint64 has the largest alignment of any type.
-		_, value := decomposeInterface([zerobufferLen / 8]uint64{})
+		_, value := abi.DecomposeInterface([zerobufferLen / 8]uint64{})
 		return Value{
 			typecode: typ.(*RawType),
 			value:    value,

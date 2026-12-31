@@ -2,6 +2,7 @@
 #include "main.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
 
 #if defined(CXX_CONSTANT) || !defined(SHARED_CONSTANT)
 #error incorrect C flags
@@ -81,6 +82,15 @@ double doSqrt(double x) {
 
 void printf_single_int(char *format, int arg) {
 	printf(format, arg);
+}
+
+int localYear(void) {
+#ifdef __linux__
+	time_t t = 400 * 86400;
+	return localtime(&t)->tm_year + 1900;
+#else
+	return 1971; // baremetal and WASI have no localtime
+#endif
 }
 
 int set_errno(int err) {
@@ -185,6 +195,19 @@ __attribute__((noinline)) void clobberStack(void) {
 
 __attribute__((noinline)) int *returnArgument(int *p) {
 	return p;
+}
+
+int truncate64(long long n);
+
+long addTruncated(int n, long long wide, smallStruct s) {
+	return n + (long)truncate64(wide) + s.a;
+}
+
+signed char truncate8(int n);
+unsigned short truncate16(int n);
+
+__attribute__((noinline)) int addSmall(signed char a, unsigned short b, int n) {
+	return a + b + truncate8(n) + truncate16(n);
 }
 
 int weakValue = 2;

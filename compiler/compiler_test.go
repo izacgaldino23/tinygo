@@ -218,6 +218,9 @@ func TestCompiler(t *testing.T) {
 		{"arm.go", "cortex-m-qemu", ""},
 		{"inlineasm.go", "cortex-m-qemu", ""},
 		{"inlineasm-riscv.go", "riscv-qemu", ""},
+		{"cabi.go", "maixbit", ""},
+		{"cabi.go", "cortex-m-qemu", ""},
+		{"memory.go", "", ""},
 	}
 	if goMinor >= 27 {
 		tests = append(tests, testCase{"go1.27.go", "", ""})
@@ -659,12 +662,12 @@ func TestLargeChanElement(t *testing.T) {
 	}
 }
 
-// chanBufferLimit returns the constant operand of the icmp uge instruction
+// chanBufferLimit returns the constant operand of the icmp ugt instruction
 // of the channel buffer size check in fn.
 func chanBufferLimit(fn llvm.Value) (uint64, bool) {
 	for bb := fn.FirstBasicBlock(); !bb.IsNil(); bb = llvm.NextBasicBlock(bb) {
 		for inst := bb.FirstInstruction(); !inst.IsNil(); inst = llvm.NextInstruction(inst) {
-			if inst.IsAICmpInst().IsNil() || inst.IntPredicate() != llvm.IntUGE {
+			if inst.IsAICmpInst().IsNil() || inst.IntPredicate() != llvm.IntUGT {
 				continue
 			}
 			if limit := inst.Operand(1); !limit.IsAConstantInt().IsNil() {
@@ -781,6 +784,9 @@ func TestAggregateExportedInterfaceABI(t *testing.T) {
 			}
 			if markedWrappers != 2 {
 				t.Errorf("found %d exported interface ABI markers, want 2", markedWrappers)
+			}
+			if mod.NamedFunction("exportedPointerReceiverCall$invoke").IsNil() {
+				t.Error("exported method with a pointer receiver has no wrapper")
 			}
 			if err := ValidateWasmFunctionParameters(mod); err == nil {
 				t.Error("missing oversized WebAssembly signature error")

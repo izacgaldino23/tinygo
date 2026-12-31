@@ -49,6 +49,7 @@ const (
 	funcNoRuntime                                   // go:noruntime
 	funcVariadic                                    // go:variadic (CGo only)
 	funcWritesConsoleOnly                           // go:attribute writes-console-only
+	funcReadsTypeData                               // go:attribute reads-type-data
 	funcInlineShift       = iota                    // go:inline, go:noinline
 )
 
@@ -74,6 +75,7 @@ func (info *functionInfo) isVariadic() bool     { return info.flags&funcVariadic
 
 // functionAttributes maps each //go:attribute name to its function flag.
 var functionAttributes = map[string]functionFlags{
+	"reads-type-data":     funcReadsTypeData,
 	"writes-console-only": funcWritesConsoleOnly,
 }
 
@@ -107,6 +109,54 @@ const (
 	allocKindAligned
 )
 
+// integerExtension returns the attribute for a small integer in a C function.
+// Clang uses the same ones on most architectures.
+func (c *context) integerExtension(typ types.Type) string {
+	if basic, ok := typ.Underlying().(*types.Basic); ok {
+		switch basic.Kind() {
+		case types.Bool, types.Uint8, types.Uint16:
+			return "zeroext"
+		case types.Int8, types.Int16:
+			return "signext"
+		case types.Int32, types.Uint32:
+			// https://github.com/riscv-non-isa/riscv-elf-psabi-doc/blob/master/riscv-cc.adoc#integer-cc
+			if c.archFamily() == "riscv64" {
+				return "signext"
+			}
+		}
+	}
+	return ""
+}
+
+// extendCallIntegers keeps integerExtension attributes for values Go passes to C.
+// Calls need a copy, as linking can replace the function's attributes.
+func (c *context) extendCallIntegers() {
+	kinds := []uint{llvm.AttributeKindID("signext"), llvm.AttributeKindID("zeroext")}
+	for fn := c.mod.FirstFunction(); !fn.IsNil(); fn = llvm.NextFunction(fn) {
+		for i := 0; i <= fn.ParamsCount(); i++ {
+			isResult := i == 0
+			for _, kind := range kinds {
+				attr := fn.GetEnumAttributeAtIndex(i, kind)
+				if attr.IsNil() {
+					continue
+				}
+				// Go receives results of declarations and parameters of definitions.
+				// JavaScript, and C on some architectures, may not extend those.
+				if isResult == fn.IsDeclaration() {
+					fn.RemoveEnumAttributeAtIndex(i, kind)
+					continue
+				}
+				for use := fn.FirstUse(); !use.IsNil(); use = use.NextUse() {
+					call := use.User()
+					if !call.IsACallInst().IsNil() && call.CalledValue() == fn {
+						call.AddCallSiteAttribute(i, attr)
+					}
+				}
+			}
+		}
+	}
+}
+
 // getFunction returns the LLVM function for the given *ssa.Function, creating
 // it if needed. It can later be filled with context.createFunction().
 func (c *context) getFunction(fn *ssa.Function) (llvm.Type, llvm.Value) {
@@ -123,6 +173,7 @@ func (c *context) getFunction(fn *ssa.Function) (llvm.Type, llvm.Value) {
 	retType := abi.resultType
 
 	var paramInfos []paramInfo
+	extensions := map[int]string{} // integerExtension by attribute index
 	if abi.indirectResult {
 		paramInfos = append(paramInfos, paramInfo{
 			llvmType: c.dataPtrType,
@@ -140,6 +191,7 @@ func (c *context) getFunction(fn *ssa.Function) (llvm.Type, llvm.Value) {
 				flags:    paramIsGoParam | paramIsReadonly | paramIsIndirect,
 			})
 		} else {
+			extensions[len(paramInfos)+1] = c.integerExtension(param.Type())
 			paramInfos = append(paramInfos, c.expandDirectFormalParamType(abi.params[i].llvmType, param.Name(), param.Type())...)
 		}
 	}
@@ -188,7 +240,21 @@ func (c *context) getFunction(fn *ssa.Function) (llvm.Type, llvm.Value) {
 	if info.flags&funcWritesConsoleOnly != 0 {
 		llvmFn.AddFunctionAttr(c.ctx.CreateStringAttribute(llvmutil.WritesConsoleOnlyAttrName, ""))
 	}
+	if info.flags&funcReadsTypeData != 0 {
+		llvmFn.AddFunctionAttr(c.ctx.CreateStringAttribute(llvmutil.ReadsTypeDataAttrName, ""))
+	}
 	c.addStandardDeclaredAttributes(llvmFn)
+	// LLVM rejects these attributes on some of its intrinsics.
+	if info.isExported() && !strings.HasPrefix(info.linkName, "llvm.") {
+		if results := fn.Signature.Results(); results.Len() == 1 {
+			extensions[0] = c.integerExtension(results.At(0).Type())
+		}
+		for i, name := range extensions {
+			if name != "" {
+				llvmFn.AddAttributeAtIndex(i, c.ctx.CreateEnumAttribute(llvm.AttributeKindID(name), 0))
+			}
+		}
+	}
 
 	dereferenceableOrNullKind := llvm.AttributeKindID("dereferenceable_or_null")
 	for i, paramInfo := range paramInfos {

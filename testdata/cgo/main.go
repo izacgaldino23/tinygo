@@ -220,6 +220,10 @@ func main() {
 	a, b := returnedPointer(111), returnedPointer(222)
 	println("returned pointer:", *a, *b, a == b)
 
+	// The upper bits must not leak when an integer is truncated.
+	// Two calls keep LLVM from propagating a constant.
+	println("truncated integers:", addTruncated(wideInt), addSmall(shortInt), addSmall(shortInt+1))
+
 	// Check that errno is returned from the second return value, and that it
 	// matches the errno value that was just set.
 	_, errno := C.set_errno(C.EINVAL)
@@ -239,6 +243,9 @@ func main() {
 	println("CGo fmax(1, 2):", C.fmax(1, 2))
 	println("CGo fmin(1, 2):", C.fmin(1, 2))
 
+	// libc: test localtime, which reads the time zone file.
+	println("C localtime year:", C.localYear())
+
 	// libc: test basic stdio functionality
 	putsBuf := []byte("line written using C puts\x00")
 	C.puts((*C.char)(unsafe.Pointer(&putsBuf[0])))
@@ -256,6 +263,40 @@ func printUnion(union C.joined_t) C.joined_t {
 	*union.unionfield_f() = 6.28
 	println("union f:", *union.unionfield_f())
 	return union
+}
+
+var wideInt int64 = 0x12345678_00000005
+
+// The struct makes the LLVM signatures in Go and C differ.
+//
+//go:noinline
+func addTruncated(n int64) C.long {
+	return C.addTruncated(C.int(n), C.longlong(n), C.smallStruct{a: 1})
+}
+
+//go:noinline
+//export truncate64
+func truncate64(n int64) int32 {
+	return int32(n)
+}
+
+var shortInt int32 = 0x12340005
+
+//go:noinline
+func addSmall(n int32) C.int {
+	return C.addSmall(C.schar(n), C.ushort(n), C.int(n))
+}
+
+//go:noinline
+//export truncate8
+func truncate8(n int32) int8 {
+	return int8(n)
+}
+
+//go:noinline
+//export truncate16
+func truncate16(n int32) uint16 {
+	return uint16(n)
 }
 
 //export mul

@@ -159,6 +159,8 @@ void printf_single_int(char *format, int arg);
 
 int set_errno(int err);
 
+int localYear(void);
+
 void *makeMallocChain(void);
 void clobberMalloc(void);
 int mallocChainValue(void *ptr);
@@ -171,3 +173,8 @@ void *callCalloc(size_t nmemb, size_t size);
 int callocOverflowReturnsNull(void);
 void clobberStack(void);
 int *returnArgument(int *p);
+typedef struct {
+	int a;
+} smallStruct;
+long addTruncated(int n, long long wide, smallStruct s);
+int addSmall(signed char a, unsigned short b, int n);

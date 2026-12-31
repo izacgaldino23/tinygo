@@ -38,13 +38,16 @@ RELEASE_TREES = \
 	lib/musl/include \
 	$(addprefix lib/musl/src/, \
 		conf ctype env errno exit fcntl include internal legacy linux \
-		locale malloc math misc mman multibyte process sched signal stdio \
-		stdlib string thread time unistd) \
+		locale malloc math misc mman multibyte process sched select signal \
+		stat stdio stdlib string thread time unistd) \
 	lib/nrfx \
 	$(addprefix lib/picolibc/libc/, \
-		ctype include locale machine/avr machine/xtensa stdio stdlib string) \
+		ctype include locale machine/aarch64/machine machine/aarch64/sys \
+		machine/avr machine/riscv/machine machine/xtensa stdio stdlib string) \
 	$(addprefix lib/picolibc/libm/, \
-		common ld math math_two) \
+		bessel classification common comparison error_gamma exponential fma \
+		hyperbolic include machine/aarch64 machine/riscv manipulation max_min \
+		nearest_integer power remainder support trigonometric) \
 	lib/wasi-libc/dlmalloc/src \
 	$(addprefix lib/wasi-libc/libc-bottom-half/, \
 		cloudlibc headers sources) \
